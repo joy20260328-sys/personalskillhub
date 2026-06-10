@@ -1,0 +1,148 @@
+---
+name: data-visualization
+description: 使用 python3 + matplotlib 生成数据可视化图表，支持折线图、柱状图、分组柱状图、横向柱状图。适用于趋势对比、多项目对比、指标变化分析场景。图表保存到 workdir 临时目录，严禁保存到 artifacts 目录。触发场景：用户有趋势/对比/变化意图且数据包含多个时间点或维度时。
+allowed-tools: Bash(python3 *)
+---
+
+# Data Visualization · python3 图表生成
+
+直接使用环境内置的 python3 + matplotlib 生成图表，无需任何外部 CLI 或登录认证。
+
+## 核心规则
+
+1. 图表文件必须保存到 `$AILY_WORKDIR` 目录，文件名用英文，禁止保存到 artifacts 目录
+2. 生成后只打印文件路径，不做任何文件复制或移动操作
+3. 每次只生成一张图，多指标量级差距超过10倍时拆分为多张图
+4. 标题写洞察结论，不写"XX对比图"这类描述性标题
+
+## 图表类型选择
+
+| 场景 | 图表类型 |
+|---|---|
+| 时间序列趋势（≥3个时间点） | 折线图 |
+| 多项目/多维度同期对比 | 分组柱状图 |
+| 单一排名对比 | 横向柱状图 |
+| 多指标量级差距>10倍 | 拆分为独立图表 |
+
+## 配色方案
+
+```python
+# 多项目对比配色（色盲友好）
+colors = ["#3b82f6", "#f59e0b", "#10b981", "#8b5cf6", "#ef4444"]
+
+# 单系列渐变
+sequential = ["#eff6ff", "#bfdbfe", "#60a5fa", "#2563eb", "#1d4ed8"]
+```
+
+## 折线图模板（时间趋势对比）
+
+```bash
+python3 << 'EOF'
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
+import os
+
+WORKDIR = os.environ.get("AILY_WORKDIR", "/tmp")
+OUTPUT = os.path.join(WORKDIR, "chart_output.png")
+
+# ===== 数据区（替换为实际数据）=====
+dates = ["05-18", "05-19", "05-20", "05-21", "05-22", "05-23", "05-24"]
+series = {
+    "创魔": [6053, 8204, 8700, 8455, 9231, 9147, 8183],
+    "战舰": [3693, 3526, 3872, 3819, 4833, 9499, 8164],
+}
+title = "创魔新增角色高出战舰55%"
+ylabel = "新增角色数"
+# ===================================
+
+colors = ["#3b82f6", "#f59e0b", "#10b981", "#8b5cf6", "#ef4444"]
+fig, ax = plt.subplots(figsize=(12, 6))
+fig.patch.set_facecolor("white")
+
+for i, (label, values) in enumerate(series.items()):
+    ax.plot(dates, values, color=colors[i], linewidth=2.5,
+            marker="o", markersize=7, label=label)
+    # 标注最高点
+    max_i = values.index(max(values))
+    ax.annotate(f"{max(values):,}", xy=(max_i, max(values)),
+                xytext=(0, 10), textcoords="offset points",
+                ha="center", fontsize=10, color=colors[i], fontweight="bold")
+
+ax.set_title(title, fontsize=16, fontweight="bold", pad=15)
+ax.set_ylabel(ylabel, fontsize=12)
+ax.set_xlabel("日期", fontsize=12)
+ax.legend(fontsize=12, loc="upper left")
+ax.spines["top"].set_visible(False)
+ax.spines["right"].set_visible(False)
+ax.grid(axis="y", alpha=0.3)
+ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, p: f"{int(x):,}"))
+plt.xticks(rotation=0)
+plt.tight_layout()
+plt.savefig(OUTPUT, dpi=150, bbox_inches="tight")
+print(f"Saved: {OUTPUT}")
+EOF
+```
+
+## 分组柱状图模板（多项目单时间点对比）
+
+```bash
+python3 << 'EOF'
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
+import numpy as np
+import os
+
+WORKDIR = os.environ.get("AILY_WORKDIR", "/tmp")
+OUTPUT = os.path.join(WORKDIR, "chart_bar.png")
+
+# ===== 数据区（替换为实际数据）=====
+categories = ["新增角色", "日均DAU"]
+project_a = [57973, 278123]
+project_b = [37406, 34800]
+labels = ["创魔", "战舰"]
+title = "创魔新增和活跃均领先战舰"
+ylabel = "数量"
+# ===================================
+
+colors = ["#3b82f6", "#f59e0b"]
+x = np.arange(len(categories))
+width = 0.35
+
+fig, ax = plt.subplots(figsize=(10, 6))
+fig.patch.set_facecolor("white")
+
+bars_a = ax.bar(x - width/2, project_a, width, label=labels[0], color=colors[0])
+bars_b = ax.bar(x + width/2, project_b, width, label=labels[1], color=colors[1])
+
+for bar in bars_a:
+    ax.text(bar.get_x() + bar.get_width()/2, bar.get_height() + max(project_a)*0.01,
+            f"{int(bar.get_height()):,}", ha="center", va="bottom", fontsize=10, fontweight="bold")
+for bar in bars_b:
+    ax.text(bar.get_x() + bar.get_width()/2, bar.get_height() + max(project_b)*0.01,
+            f"{int(bar.get_height()):,}", ha="center", va="bottom", fontsize=10, fontweight="bold")
+
+ax.set_title(title, fontsize=16, fontweight="bold", pad=15)
+ax.set_ylabel(ylabel, fontsize=12)
+ax.set_xticks(x)
+ax.set_xticklabels(categories, fontsize=12)
+ax.legend(fontsize=12)
+ax.spines["top"].set_visible(False)
+ax.spines["right"].set_visible(False)
+ax.grid(axis="y", alpha=0.3)
+ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, p: f"{int(x):,}"))
+plt.tight_layout()
+plt.savefig(OUTPUT, dpi=150, bbox_inches="tight")
+print(f"Saved: {OUTPUT}")
+EOF
+```
+
+## 注意事项
+
+- 中文显示：matplotlib 默认不支持中文，使用系统字体或跳过中文标签改用英文
+- 若 matplotlib 未安装：`pip install matplotlib --quiet` 后重试
+- 文件名使用英文+下划线，避免路径问题
+- 生成后打印 `Saved: {路径}` 即为完成，不做任何后续文件操作
